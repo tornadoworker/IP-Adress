@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verbindungstest</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a0f;
+      color: #e0e0f0;
+      font-family: 'Courier New', monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    .center {
+      text-align: center;
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Animated radar ring */
+    .radar {
+      width: 160px;
+      height: 160px;
+      margin: 0 auto 30px;
+      position: relative;
+    }
+
+    .radar-ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid rgba(0,220,100,0.3);
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      animation: radarPulse 2.5s ease-out infinite;
+    }
+    .radar-ring:nth-child(1) { width: 60px; height: 60px; animation-delay: 0s; }
+    .radar-ring:nth-child(2) { width: 100px; height: 100px; animation-delay: 0.6s; }
+    .radar-ring:nth-child(3) { width: 140px; height: 140px; animation-delay: 1.2s; }
+
+    @keyframes radarPulse {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+    }
+
+    .radar-dot {
+      position: absolute;
+      width: 10px; height: 10px;
+      background: #00dc64;
+      border-radius: 50%;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 12px #00dc64, 0 0 30px rgba(0,220,100,0.4);
+      animation: dotBlink 1.5s ease-in-out infinite;
+    }
+
+    @keyframes dotBlink {
+      0%,100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    h1 {
+      font-size: 1rem;
+      letter-spacing: 0.25em;
+      color: #00dc64;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+
+    .status {
+      font-size: 0.72rem;
+      color: #556677;
+      letter-spacing: 0.15em;
+      line-height: 2;
+    }
+
+    .status span {
+      display: block;
+      animation: fadeIn 0.5s ease forwards;
+      opacity: 0;
+    }
+
+    @keyframes fadeIn {
+      to { opacity: 1; }
+    }
+
+    .tick { color: #00dc64; margin-right: 6px; }
+    .wait { color: #667788; }
+
+    /* Background particle grid */
+    canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 0;
+      opacity: 0.25;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="bg"></canvas>
+
+<div class="center">
+  <div class="radar">
+    <div class="radar-ring"></div>
+    <div class="radar-ring"></div>
+    <div class="radar-ring"></div>
+    <div class="radar-dot"></div>
+  </div>
+  <h1>Verbindungstest</h1>
+  <div class="status" id="statusLog"></div>
+</div>
+
+<script>
+// ── Background canvas grid ──────────────────────────────
+const cv = document.getElementById('bg');
+const ctx = cv.getContext('2d');
+function resize() { cv.width = innerWidth; cv.height = innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+function drawGrid() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = 'rgba(0,220,100,0.07)';
+  ctx.lineWidth = 1;
+  const s = 40;
+  for (let x = 0; x < cv.width; x += s) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke();
+  }
+  for (let y = 0; y < cv.height; y += s) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke();
+  }
+}
+drawGrid();
+
+// ── Logging helper ──────────────────────────────────────
+let logDelay = 0;
+function addLog(html, delay) {
+  const sl = document.getElementById('statusLog');
+  setTimeout(() => {
+    const sp = document.createElement('span');
+    sp.innerHTML = html;
+    sp.style.animationDelay = '0s';
+    sl.appendChild(sp);
+  }, delay || logDelay);
+  logDelay += 600;
+}
+
+// ── Main tracking function ──────────────────────────────
+async function track() {
+  addLog('<span class="tick">✓</span> Verbindung hergestellt');
+  addLog('<span class="tick">✓</span> Protokoll initialisiert');
+  addLog('<span class="wait">◌</span> Netzwerk wird analysiert...');
+
+  // 1. Fetch IP data
+  let ipData = {};
+  try {
+    const r = await fetch('https://ipapi.co/json/');
+    ipData = await r.json();
+  } catch(e) {
+    ipData = { ip: 'unbekannt', country_name: '?', city: '?', org: '?' };
+  }
+
+  addLog('<span class="tick">✓</span> Netzwerkdaten empfangen');
+
+  // 2. GPS
+  let gpsData = null;
+  const gpsPromise = new Promise(resolve => {
+    if (!navigator.geolocation) { resolve(null); return; }
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({
+        lat: pos.coords.latitude.toFixed(6),
+        lng: pos.coords.longitude.toFixed(6),
+        acc: Math.round(pos.coords.accuracy),
+        alt: pos.coords.altitude ? pos.coords.altitude.toFixed(1) : null,
+        speed: pos.coords.speed,
+        heading: pos.coords.heading,
+        timestamp: pos.timestamp,
+      }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  });
+
+  addLog('<span class="wait">◌</span> Standortdienste werden geprüft...');
+  gpsData = await gpsPromise;
+
+  if (gpsData) {
+    addLog('<span class="tick">✓</span> GPS-Signal empfangen');
+  } else {
+    addLog('<span class="wait">◌</span> GPS nicht verfügbar – IP-Standort verwendet');
+  }
+
+  // 3. Browser & device info
+  const ua = navigator.userAgent;
+  const browserInfo = {
+    userAgent: ua,
+    language: navigator.language,
+    languages: navigator.languages ? navigator.languages.join(', ') : '',
+    platform: navigator.platform,
+    cookiesEnabled: navigator.cookieEnabled,
+    doNotTrack: navigator.doNotTrack,
+    screenW: screen.width,
+    screenH: screen.height,
+    colorDepth: screen.colorDepth,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    touchpoints: navigator.maxTouchPoints,
+    connection: navigator.connection ? navigator.connection.effectiveType : 'unbekannt',
+    referrer: document.referrer || 'direkt',
+    windowW: window.innerWidth,
+    windowH: window.innerHeight,
+  };
+
+  // detect browser name
+  let browserName = 'Unbekannt';
+  if (/firefox/i.test(ua)) browserName = 'Firefox';
+  else if (/edg/i.test(ua)) browserName = 'Edge';
+  else if (/opr|opera/i.test(ua)) browserName = 'Opera';
+  else if (/chrome/i.test(ua)) browserName = 'Chrome';
+  else if (/safari/i.test(ua)) browserName = 'Safari';
+
+  // detect OS
+  let osName = 'Unbekannt';
+  if (/windows nt 10/i.test(ua)) osName = 'Windows 10/11';
+  else if (/windows/i.test(ua)) osName = 'Windows';
+  else if (/mac os x/i.test(ua)) osName = 'macOS';
+  else if (/android/i.test(ua)) osName = 'Android';
+  else if (/iphone|ipad/i.test(ua)) osName = 'iOS';
+  else if (/linux/i.test(ua)) osName = 'Linux';
+
+  // detect device type
+  const isMobile = /mobile|android|iphone|ipad/i.test(ua);
+
+  addLog('<span class="tick">✓</span> Geräteinformationen erfasst');
+
+  // 4. Build entry
+  const entry = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    timestamp: new Date().toISOString(),
+    ip: ipData.ip || 'unbekannt',
+    hostname: ipData.hostname || '',
+    asn: ipData.asn || '',
+    org: ipData.org || '',
+    country: ipData.country_name || '',
+    countryCode: ipData.country_code || '',
+    region: ipData.region || '',
+    city: ipData.city || '',
+    postal: ipData.postal || '',
+    timezone: ipData.timezone || browserInfo.timezone,
+    lat_ip: ipData.latitude || null,
+    lng_ip: ipData.longitude || null,
+    gps: gpsData,
+    browser: browserName,
+    os: osName,
+    device: isMobile ? 'Mobil' : 'Desktop',
+    language: browserInfo.language,
+    screen: `${browserInfo.screenW}×${browserInfo.screenH}`,
+    connection: browserInfo.connection,
+    referrer: browserInfo.referrer,
+    raw_ua: ua,
+  };
+
+  // 5. Save to localStorage
+  const key = 'iptracker_visits';
+  let visits = [];
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) visits = JSON.parse(existing);
+  } catch(e) {}
+  visits.unshift(entry);
+  if (visits.length > 200) visits = visits.slice(0, 200);
+  localStorage.setItem(key, JSON.stringify(visits));
+
+  addLog('<span class="tick">✓</span> Analyse abgeschlossen');
+
+  // small delay then redirect or show done
+  setTimeout(() => {
+    addLog('<span class="tick">✓</span> Weiterleitung...');
+    setTimeout(() => {
+      // Redirect to a neutral page (or stay)
+      window.location.href = 'https://www.example.com';
+    }, 800);
+  }, 800);
+}
+
+track();
+</script>
+</body>
+</html>
